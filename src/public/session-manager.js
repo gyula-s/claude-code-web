@@ -247,6 +247,7 @@ class SessionTabManager {
         this.setupOverflowDropdown();
         await this.loadSessions();
         this.updateTabOverflow();
+        this._addDashboardTab();
         
         // Show notification permission prompt after a slight delay
         setTimeout(() => {
@@ -318,6 +319,35 @@ class SessionTabManager {
         }
     }
 
+    _addDashboardTab() {
+        const tabsContainer = document.getElementById('tabsContainer');
+        if (!tabsContainer) return;
+
+        const tab = document.createElement('div');
+        tab.className = 'session-tab dashboard-tab';
+        tab.dataset.sessionId = DASHBOARD_TAB_ID;
+        tab.innerHTML = `
+            <div class="tab-content">
+                <svg class="dashboard-tab-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="3" width="7" height="7" rx="1"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1"/>
+                </svg>
+                <span class="tab-name">Dashboard</span>
+            </div>
+        `;
+
+        tab.addEventListener('click', () => {
+            this.switchToTab(DASHBOARD_TAB_ID);
+        });
+
+        // Insert as the first tab
+        tabsContainer.insertBefore(tab, tabsContainer.firstChild);
+        this.tabs.set(DASHBOARD_TAB_ID, tab);
+        this.tabOrder.unshift(DASHBOARD_TAB_ID);
+    }
+
     setupTabBar() {
         const tabsContainer = document.getElementById('tabsContainer');
         const newTabBtn = document.getElementById('tabNewBtn');
@@ -356,7 +386,11 @@ class SessionTabManager {
                 const draggingTab = tabsContainer.querySelector('.dragging');
                 if (!draggingTab) return;
                 const afterElement = this.getDragAfterElement(tabsContainer, e.clientX);
-                
+
+                // Don't allow placing tabs before the pinned dashboard tab
+                const dashboardTab = tabsContainer.querySelector('.dashboard-tab');
+                if (afterElement === dashboardTab) return;
+
                 if (afterElement == null) {
                     tabsContainer.appendChild(draggingTab);
                 } else {
@@ -605,6 +639,7 @@ class SessionTabManager {
             <div class="tab-content">
                 <span class="tab-status ${status}"></span>
                 <span class="tab-name" title="${workingDir || sessionName}">${displayName}</span>
+                <span class="tab-branch"></span>
             </div>
             <span class="tab-close" title="Close tab">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -693,6 +728,18 @@ class SessionTabManager {
         this.activeTabId = sessionId;
         this.ensureTabVisible(sessionId);
 
+        // Handle dashboard tab
+        const dashboard = this.claudeInterface.dashboardView;
+        if (sessionId === DASHBOARD_TAB_ID) {
+            if (dashboard) dashboard.show();
+            if (!skipHistoryUpdate) this.updateTabHistory(sessionId);
+            this.updateOverflowMenu();
+            return;
+        }
+
+        // Switching away from dashboard — hide it
+        if (dashboard) dashboard.hide();
+
         // Update last accessed timestamp and clear unread indicator
         const session = this.activeSessions.get(sessionId);
         if (session) {
@@ -744,6 +791,7 @@ class SessionTabManager {
     }
 
     closeSession(sessionId, { skipServerRequest = false } = {}) {
+        if (sessionId === DASHBOARD_TAB_ID) return;
         const tab = this.tabs.get(sessionId);
         if (!tab) return;
 

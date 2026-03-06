@@ -83,6 +83,13 @@ class ClaudeCodeWebInterface {
         // Initialize the session tab manager and wait for sessions to load
         this.sessionTabManager = new SessionTabManager(this);
         await this.sessionTabManager.init();
+
+        // Initialize dashboard (accessible as a pinned tab)
+        this.dashboardView = new DashboardView(this.sessionTabManager, (url, opts) => this.authFetch(url, opts));
+        const initSettings = this.loadSettings();
+        if (!initSettings.showDashboard) {
+            this.dashboardView.setEnabled(false);
+        }
         
         // Initialize split container
         if (window.SplitContainer) {
@@ -344,6 +351,22 @@ class ClaudeCodeWebInterface {
         
         this.terminal.open(document.getElementById('terminal'));
         this.fitTerminal();
+
+        // Intercept Shift+Enter to insert a newline instead of submitting
+        this.terminal.attachCustomKeyEventHandler((e) => {
+            if (e.key === 'Enter' && e.shiftKey && e.type === 'keydown') {
+                const settings = this.loadSettings();
+                if (settings.shiftEnterNewline) {
+                    // Send a literal newline (Escape then Enter in Claude's input)
+                    // ESC + Enter is how terminals send "literal newline" in line editors
+                    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+                        this.send({ type: 'input', data: '\x1b\r' });
+                    }
+                    return false; // Prevent default xterm handling
+                }
+            }
+            return true;
+        });
 
         this.terminal.onData((data) => {
             if (this.socket && this.socket.readyState === WebSocket.OPEN) {
@@ -997,6 +1020,8 @@ class ClaudeCodeWebInterface {
         const themeSelect = document.getElementById('themeSelect');
         if (themeSelect) themeSelect.value = settings.theme === 'light' ? 'light' : 'dark';
         document.getElementById('showTokenStats').checked = settings.showTokenStats;
+        document.getElementById('shiftEnterNewline').checked = settings.shiftEnterNewline;
+        document.getElementById('showDashboard').checked = settings.showDashboard;
     }
 
     hideSettings() {
@@ -1012,7 +1037,9 @@ class ClaudeCodeWebInterface {
         const defaults = {
             fontSize: 14,
             showTokenStats: true,
-            theme: 'dark'
+            theme: 'dark',
+            shiftEnterNewline: true,
+            showDashboard: true
         };
         
         try {
@@ -1028,7 +1055,9 @@ class ClaudeCodeWebInterface {
         const settings = {
             fontSize: parseInt(document.getElementById('fontSize').value),
             showTokenStats: document.getElementById('showTokenStats').checked,
-            theme: (document.getElementById('themeSelect')?.value) || 'dark'
+            theme: (document.getElementById('themeSelect')?.value) || 'dark',
+            shiftEnterNewline: document.getElementById('shiftEnterNewline').checked,
+            showDashboard: document.getElementById('showDashboard').checked
         };
         
         try {
@@ -1050,7 +1079,12 @@ class ClaudeCodeWebInterface {
         }
 
         this.terminal.options.fontSize = settings.fontSize;
-        
+
+        // Toggle dashboard tab visibility
+        if (this.dashboardView) {
+            this.dashboardView.setEnabled(settings.showDashboard);
+        }
+
         this.fitTerminal();
     }
 

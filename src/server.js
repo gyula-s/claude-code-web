@@ -12,6 +12,7 @@ const AgentBridge = require('./agent-bridge');
 const SessionStore = require('./utils/session-store');
 const UsageReader = require('./usage-reader');
 const UsageAnalytics = require('./usage-analytics');
+const Dashboard = require('./dashboard');
 
 class ClaudeCodeWebServer {
   constructor(options = {}) {
@@ -35,6 +36,7 @@ class ClaudeCodeWebServer {
     this.codexBridge = new CodexBridge();
     this.agentBridge = new AgentBridge();
     this.sessionStore = new SessionStore();
+    this.dashboard = new Dashboard();
     this.usageReader = new UsageReader(this.sessionDurationHours);
     this.usageAnalytics = new UsageAnalytics({
       sessionDurationHours: this.sessionDurationHours,
@@ -229,6 +231,35 @@ class ClaudeCodeWebServer {
         lastActivity: session.lastActivity
       }));
       res.json({ sessions: sessionList });
+    });
+
+    // Dashboard data
+    this.app.get('/api/dashboard', async (req, res) => {
+      try {
+        const data = await this.dashboard.getSessionData(this.claudeSessions, this.claudeBridge);
+        res.json(data);
+      } catch (error) {
+        res.status(500).json({ error: 'Failed to get dashboard data', message: error.message });
+      }
+    });
+
+    // Open a directory in VS Code
+    this.app.post('/api/open-editor', (req, res) => {
+      const { workingDir } = req.body;
+      if (!workingDir) {
+        return res.status(400).json({ error: 'workingDir is required' });
+      }
+      const validation = this.validatePath(workingDir);
+      if (!validation.valid) {
+        return res.status(403).json({ error: validation.error });
+      }
+      const { execFile } = require('child_process');
+      execFile('code', [validation.path], { timeout: 5000 }, (err) => {
+        if (err) {
+          return res.status(500).json({ error: 'Failed to open editor', message: err.message });
+        }
+        res.json({ success: true });
+      });
     });
 
     // Create a new session
